@@ -4,11 +4,25 @@ export const prototypeManifest = {
   feedbackPath: 'dataverse/prototype-feedback.md',
   entities: [
     {
-      displayName: 'Project Request',
-      collectionName: 'projectRequests',
-      description: 'Tracks incoming requests for work',
-      mockDataFile: 'src/mockData/projectRequest.ts',
-      repositoryName: 'ProjectRequestRepository',
+      displayName: 'Expense Report',
+      collectionName: 'expenseReports',
+      description: 'Header record for an employee expense submission. Aggregates one or more expense lines and drives the approval workflow.',
+      mockDataFile: 'src/mockData/expenseReport.ts',
+      repositoryName: 'ExpenseReportRepository',
+    },
+    {
+      displayName: 'Expense Line',
+      collectionName: 'expenseLines',
+      description: 'Individual expense line item on a report. Receipts attach via OOB Notes.',
+      mockDataFile: 'src/mockData/expenseLine.ts',
+      repositoryName: 'ExpenseLineRepository',
+    },
+    {
+      displayName: 'Expense Category',
+      collectionName: 'expenseCategories',
+      description: 'Reference data: allowed expense categories with optional per-line policy limit.',
+      mockDataFile: 'src/mockData/expenseCategory.ts',
+      repositoryName: 'ExpenseCategoryRepository',
     },
   ],
 } as const;

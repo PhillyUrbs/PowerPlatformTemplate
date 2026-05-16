@@ -1,91 +1,215 @@
 {
   "domains": [
     {
-      "name": "Project Intake",
-      "description": "Business language and boundaries for the app"
+      "name": "Expense Management",
+      "description": "Internal expense submission and approval. Employees submit expense reports (header + line items with receipts). Direct managers approve all reports; reports totaling over $1,000 escalate to Finance for a second approval. Finance marks reimbursed reports as Paid."
     }
+  ],
+  "actors": [
+    { "role": "Submitter (Employee)", "capabilities": ["Create/edit Draft reports", "Attach receipts to lines", "Submit for approval", "View own reports"] },
+    { "role": "Manager", "capabilities": ["View reports where they are the assigned approver", "Approve or reject with comments"] },
+    { "role": "Finance", "capabilities": ["View reports awaiting finance approval (>$1,000)", "Approve or reject", "Mark approved reports as Paid"] }
+  ],
+  "lifecycle": {
+    "entity": "ExpenseReport",
+    "states": ["Draft", "Submitted", "ManagerApproved", "FinanceApproved", "Rejected", "Paid"],
+    "transitions": [
+      { "from": "Draft", "to": "Submitted", "action": "Submit", "actor": "Submitter" },
+      { "from": "Submitted", "to": "ManagerApproved", "action": "Manager approves", "actor": "Manager" },
+      { "from": "ManagerApproved", "to": "FinanceApproved", "action": "Finance approves", "actor": "Finance", "guard": "Only when TotalAmount > 1000" },
+      { "from": "Submitted", "to": "Rejected", "action": "Reject", "actor": "Manager" },
+      { "from": "ManagerApproved", "to": "Rejected", "action": "Reject", "actor": "Finance" },
+      { "from": "ManagerApproved", "to": "Paid", "action": "Mark paid", "actor": "Finance", "guard": "TotalAmount <= 1000" },
+      { "from": "FinanceApproved", "to": "Paid", "action": "Mark paid", "actor": "Finance" }
+    ]
+  },
+  "v1Scope": {
+    "in": [
+      "Expense report header + line items",
+      "Receipt attachments on each line (via OOB Notes/annotations)",
+      "Expense categories with optional per-line policy limits",
+      "Single-manager approval + Finance second approval above $1,000",
+      "Manager pending-approval queue",
+      "Finance mark-as-paid",
+      "Outlook email notifications on submit and approval (via Office 365 Outlook connector)"
+    ],
+    "outOfScope": [
+      "Multi-currency / FX conversion",
+      "Mileage calculator (rate \u00d7 miles)",
+      "Teams adaptive-card approvals",
+      "Per-user policy/budget caps (only per-line category limits in v1)",
+      "Delegation / out-of-office routing"
+    ]
+  },
+  "oobReuse": [
+    { "entity": "systemuser", "reason": "Submitter and Manager are Dataverse users \u2014 use OOB lookups, do not create a custom Employee table." },
+    { "entity": "businessunit", "reason": "Available via systemuser if departmental reporting is needed later." },
+    { "entity": "annotation (Notes)", "reason": "Use OOB Notes for receipt file attachments on expense lines (hasNotes: true). Do not create a custom Receipt table." }
   ],
   "tables": [
     {
-      "schemaName": "yourprefix_ProjectRequest",
-      "displayName": "Project Request",
-      "displayCollectionName": "Project Requests",
-      "logicalSingularName": "yourprefix_projectrequest",
-      "logicalPluralName": "yourprefix_projectrequests",
-      "entitySetName": "yourprefix_projectrequests",
-      "tableLogicalName": "yourprefix_projectrequests",
-      "description": "Tracks incoming requests for work",
+      "schemaName": "philurb_ExpenseReport",
+      "displayName": "Expense Report",
+      "displayCollectionName": "Expense Reports",
+      "logicalSingularName": "philurb_expensereport",
+      "logicalPluralName": "philurb_expensereports",
+      "entitySetName": "philurb_expensereports",
+      "tableLogicalName": "philurb_expensereport",
+      "description": "Header record for an employee expense submission. Aggregates one or more expense lines and drives the approval workflow.",
       "ownership": "UserOwned",
       "ownershipType": "UserOwned",
       "isActivity": false,
       "hasActivities": false,
       "hasNotes": true,
       "primaryName": {
-        "schemaName": "yourprefix_ProjectRequestName",
-        "displayName": "Name",
-        "description": "Primary name for the request",
+        "schemaName": "philurb_Name",
+        "displayName": "Report Name",
+        "description": "Human-readable label, typically '{Submitter} \u2014 {Month Year}'",
+        "maxLength": 200
+      },
+      "columns": [
+        { "schemaName": "philurb_status", "displayName": "Status", "logicalName": "philurb_status", "type": "Picklist", "globalOptionSetName": "philurb_expensereportstatus", "requiredLevel": "ApplicationRequired" },
+        { "schemaName": "philurb_submittedon", "displayName": "Submitted On", "logicalName": "philurb_submittedon", "type": "DateTime", "format": "DateAndTime", "requiredLevel": "None" },
+        { "schemaName": "philurb_totalamount", "displayName": "Total Amount", "logicalName": "philurb_totalamount", "type": "Money", "requiredLevel": "None", "description": "Sum of line amounts. Maintained by the app on save; promotable to a rollup later." },
+        { "schemaName": "philurb_manager", "displayName": "Manager", "logicalName": "philurb_manager", "type": "Lookup", "targetEntity": "systemuser", "requiredLevel": "None", "description": "Captured at submit time from the submitter's manager." },
+        { "schemaName": "philurb_managerapprovedon", "displayName": "Manager Approved On", "logicalName": "philurb_managerapprovedon", "type": "DateTime", "format": "DateAndTime", "requiredLevel": "None" },
+        { "schemaName": "philurb_financeapprovedon", "displayName": "Finance Approved On", "logicalName": "philurb_financeapprovedon", "type": "DateTime", "format": "DateAndTime", "requiredLevel": "None" },
+        { "schemaName": "philurb_paidon", "displayName": "Paid On", "logicalName": "philurb_paidon", "type": "DateTime", "format": "DateOnly", "requiredLevel": "None" },
+        { "schemaName": "philurb_managercomments", "displayName": "Manager Comments", "logicalName": "philurb_managercomments", "type": "Memo", "maxLength": 2000, "requiredLevel": "None" },
+        { "schemaName": "philurb_financecomments", "displayName": "Finance Comments", "logicalName": "philurb_financecomments", "type": "Memo", "maxLength": 2000, "requiredLevel": "None" },
+        { "schemaName": "philurb_rejectionreason", "displayName": "Rejection Reason", "logicalName": "philurb_rejectionreason", "type": "Memo", "maxLength": 2000, "requiredLevel": "None" },
+        { "schemaName": "philurb_businesspurpose", "displayName": "Business Purpose", "logicalName": "philurb_businesspurpose", "type": "Memo", "maxLength": 2000, "requiredLevel": "ApplicationRequired" }
+      ]
+    },
+    {
+      "schemaName": "philurb_ExpenseLine",
+      "displayName": "Expense Line",
+      "displayCollectionName": "Expense Lines",
+      "logicalSingularName": "philurb_expenseline",
+      "logicalPluralName": "philurb_expenselines",
+      "entitySetName": "philurb_expenselines",
+      "tableLogicalName": "philurb_expenseline",
+      "description": "Individual expense line item on a report. Receipts attach via OOB Notes.",
+      "ownership": "UserOwned",
+      "ownershipType": "UserOwned",
+      "isActivity": false,
+      "hasActivities": false,
+      "hasNotes": true,
+      "primaryName": {
+        "schemaName": "philurb_Name",
+        "displayName": "Line Description",
+        "description": "Short label \u2014 typically '{Category} on {ExpenseDate}'",
+        "maxLength": 200
+      },
+      "columns": [
+        { "schemaName": "philurb_expensereportid", "displayName": "Expense Report", "logicalName": "philurb_expensereportid", "type": "Lookup", "targetEntity": "philurb_expensereport", "requiredLevel": "ApplicationRequired", "cascadeDelete": true },
+        { "schemaName": "philurb_categoryid", "displayName": "Category", "logicalName": "philurb_categoryid", "type": "Lookup", "targetEntity": "philurb_expensecategory", "requiredLevel": "ApplicationRequired" },
+        { "schemaName": "philurb_expensedate", "displayName": "Expense Date", "logicalName": "philurb_expensedate", "type": "DateTime", "format": "DateOnly", "requiredLevel": "ApplicationRequired" },
+        { "schemaName": "philurb_amount", "displayName": "Amount", "logicalName": "philurb_amount", "type": "Money", "requiredLevel": "ApplicationRequired" },
+        { "schemaName": "philurb_vendor", "displayName": "Vendor", "logicalName": "philurb_vendor", "type": "String", "maxLength": 200, "requiredLevel": "None" },
+        { "schemaName": "philurb_linedescription", "displayName": "Description", "logicalName": "philurb_linedescription", "type": "Memo", "maxLength": 2000, "requiredLevel": "None" },
+        { "schemaName": "philurb_hasreceipt", "displayName": "Has Receipt", "logicalName": "philurb_hasreceipt", "type": "Boolean", "requiredLevel": "None", "description": "Set true when at least one Note with attachment is present. App-maintained." }
+      ]
+    },
+    {
+      "schemaName": "philurb_ExpenseCategory",
+      "displayName": "Expense Category",
+      "displayCollectionName": "Expense Categories",
+      "logicalSingularName": "philurb_expensecategory",
+      "logicalPluralName": "philurb_expensecategories",
+      "entitySetName": "philurb_expensecategories",
+      "tableLogicalName": "philurb_expensecategory",
+      "description": "Reference data: allowed expense categories with optional per-line policy limit.",
+      "ownership": "OrganizationOwned",
+      "ownershipType": "OrganizationOwned",
+      "isActivity": false,
+      "hasActivities": false,
+      "hasNotes": false,
+      "primaryName": {
+        "schemaName": "philurb_Name",
+        "displayName": "Category Name",
+        "description": "e.g. Travel, Meals, Lodging, Supplies, Software",
         "maxLength": 100
       },
       "columns": [
-        {
-          "schemaName": "yourprefix_requeststatus",
-          "displayName": "Request Status",
-          "logicalName": "yourprefix_requeststatus",
-          "type": "Picklist",
-          "globalOptionSetName": "yourprefix_requeststatus",
-          "requiredLevel": "ApplicationRequired"
-        },
-        {
-          "schemaName": "yourprefix_requestedon",
-          "displayName": "Requested On",
-          "logicalName": "yourprefix_requestedon",
-          "type": "DateTime",
-          "format": "DateOnly",
-          "requiredLevel": "None"
-        }
-      ],
-      "attributes": [
-        {
-          "schemaName": "yourprefix_requeststatus",
-          "displayName": "Request Status",
-          "type": "Picklist",
-          "globalOptionSetName": "yourprefix_requeststatus",
-          "requiredLevel": "ApplicationRequired"
-        },
-        {
-          "schemaName": "yourprefix_requestedon",
-          "displayName": "Requested On",
-          "type": "DateTime",
-          "format": "DateOnly",
-          "requiredLevel": "None"
-        }
+        { "schemaName": "philurb_perlinelimit", "displayName": "Per-Line Limit", "logicalName": "philurb_perlinelimit", "type": "Money", "requiredLevel": "None", "description": "Optional cap per single line item. Empty = no limit." },
+        { "schemaName": "philurb_active", "displayName": "Active", "logicalName": "philurb_active", "type": "Boolean", "requiredLevel": "None", "defaultValue": true },
+        { "schemaName": "philurb_glcode", "displayName": "GL Code", "logicalName": "philurb_glcode", "type": "String", "maxLength": 50, "requiredLevel": "None", "description": "Optional accounting GL code for export to finance system." }
+      ]
+    }
+  ],
+  "globalOptionSets": [
+    {
+      "name": "philurb_expensereportstatus",
+      "displayName": "Expense Report Status",
+      "options": [
+        { "value": 100000000, "label": "Draft" },
+        { "value": 100000001, "label": "Submitted" },
+        { "value": 100000002, "label": "Manager Approved" },
+        { "value": 100000003, "label": "Finance Approved" },
+        { "value": 100000004, "label": "Rejected" },
+        { "value": 100000005, "label": "Paid" }
       ]
     }
   ],
   "relationships": [
     {
+      "type": "OneToMany",
+      "schemaName": "philurb_ExpenseReport_ExpenseLines",
+      "referencedEntity": "philurb_expensereport",
+      "referencingEntity": "philurb_expenseline",
+      "lookupSchemaName": "philurb_expensereportid",
+      "lookupDisplayName": "Expense Report",
+      "cascadeDelete": "Cascade"
+    },
+    {
       "type": "ManyToOne",
-      "fromTable": "yourprefix_projectrequests",
-      "toTable": "yourprefix_departments",
-      "referencingEntity": "yourprefix_projectrequests",
-      "referencedEntity": "yourprefix_departments",
-      "schemaName": "yourprefix_ProjectRequest_Department",
-      "lookupSchemaName": "yourprefix_DepartmentId",
-      "lookupDisplayName": "Department"
+      "schemaName": "philurb_ExpenseLine_Category",
+      "referencingEntity": "philurb_expenseline",
+      "referencedEntity": "philurb_expensecategory",
+      "lookupSchemaName": "philurb_categoryid",
+      "lookupDisplayName": "Category"
     }
   ],
-  "provisioningPlansJson": [
+  "externalLookups": [
     {
-      "path": "dataverse/provision-tables.plan.json",
-      "purpose": "Create or update tables and columns after review"
-    },
-    {
-      "path": "dataverse/provision-relationships.plan.json",
-      "purpose": "Apply relationship changes after table provisioning"
-    },
-    {
-      "path": "dataverse/register-datasources.plan.json",
-      "purpose": "Register Dataverse tables with pac code add-data-source and regenerate the SDK"
+      "schemaName": "philurb_ExpenseReport_Manager",
+      "referencingEntity": "philurb_expensereport",
+      "referencedEntity": "systemuser",
+      "lookupSchemaName": "philurb_manager",
+      "lookupDisplayName": "Manager",
+      "note": "OOB systemuser lookup \u2014 declared as a column on philurb_expensereport; provisioner must create the relationship manually."
     }
+  ],
+  "seedData": {
+    "philurb_expensecategory": [
+      { "name": "Travel - Airfare",          "perLineLimit": null, "active": true, "glCode": "6010" },
+      { "name": "Travel - Lodging",          "perLineLimit": 400,  "active": true, "glCode": "6020" },
+      { "name": "Travel - Ground Transport", "perLineLimit": 150,  "active": true, "glCode": "6030" },
+      { "name": "Meals",                     "perLineLimit": 75,   "active": true, "glCode": "6040" },
+      { "name": "Office Supplies",           "perLineLimit": 250,  "active": true, "glCode": "6100" },
+      { "name": "Software / Subscriptions",  "perLineLimit": null, "active": true, "glCode": "6200" },
+      { "name": "Training & Conferences",    "perLineLimit": null, "active": true, "glCode": "6300" },
+      { "name": "Other",                     "perLineLimit": 100,  "active": true, "glCode": "6900" }
+    ]
+  },
+  "uiSurfaces": [
+    { "screen": "MyExpensesPage",        "role": "Submitter", "purpose": "List own reports by status; create new; resume drafts." },
+    { "screen": "ExpenseReportEditor",   "role": "Submitter", "purpose": "Edit header + add/edit/remove lines, attach receipts, submit." },
+    { "screen": "ManagerQueuePage",      "role": "Manager",   "purpose": "Pending-approval queue with totals; approve/reject with comments." },
+    { "screen": "FinanceQueuePage",      "role": "Finance",   "purpose": "Reports awaiting finance approval (>$1k); approve/reject; mark paid." },
+    { "screen": "ReportDetailReadOnly",  "role": "All",       "purpose": "Audit-trail view of a single report." }
+  ],
+  "openQuestions": [
+    "Should rejected reports be re-openable to Draft, or are they terminal? (v1 assumption: re-openable.)",
+    "Who populates the Manager lookup \u2014 submitter picks, or read from systemuser.parentsystemuserid at submit? (v1 assumption: read from parentsystemuserid.)",
+    "Finance: a Dataverse security role on a specific group, or a single named team? (v1 assumption: 'Expense Finance Approvers' security role.)",
+    "Receipt OCR / auto-categorization (e.g. AI Builder) \u2014 defer to v2.",
+    "Should we rename the scaffolded solution/app from 'Customer Onboarding' to 'Expense Management'? Doing so requires a new pac code init and re-deploy. (v1 assumption: rename before any further work.)"
+  ],
+  "provisioningPlansJson": [
+    { "path": "dataverse/provision-tables.plan.json",        "purpose": "Generated by validate-schema-plan \u2014 feed to dv-metadata to create tables/columns." },
+    { "path": "dataverse/provision-relationships.plan.json", "purpose": "Lookups and 1:N relationships." },
+    { "path": "dataverse/seed-categories.plan.json",         "purpose": "Seed reference data for philurb_expensecategory." }
   ]
 }
